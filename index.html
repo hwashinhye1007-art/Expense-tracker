@@ -343,6 +343,7 @@ body:not(.ready) .float{display:none}
 @media (min-width:901px){.chip{top:max(30px,calc(50% - 250px));transform:translateX(-50%)}.chip .top{height:128px;margin-bottom:0}.chip .dl,.chip dl{margin-top:auto;padding-top:12px}.chip .num{--s:104px}}
 .warn button{white-space:nowrap}.warn .act{padding:10px 16px}
 @media (max-width:900px){.warn{gap:10px;padding:14px 16px}.warned .float{bottom:calc(216px + env(safe-area-inset-bottom))}}
+.card{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 </style>
 </head>
 <body>
@@ -861,7 +862,7 @@ const ACT={
   photo:async b=>{const u=await photoUrl(b.dataset.ph),x=S.entries[b.dataset.id];if(!u)return toast('This photo is still in your Drive. Go online to see it.');$('#viewimg').src=u;$('#viewimg').alt=x.desc;$('#viewcap').textContent=x.desc+', '+inr(x.amount);$('#view').showModal()},
   day:b=>{const top=!b.closest('#week');go('day',b.dataset.d);if(top)scrollTo(0,0)},month:b=>{go('month',b.dataset.d);toTop()},view:b=>{const phone=b.closest('#tabs');go(b.dataset.v);if(phone&&b.dataset.v==='day')scrollTo(0,0);else if(phone)toTop()},
   step:b=>shift(()=>{cur=step(per(),cur,+b.dataset.n);pickBar=null;render();$(`.steps [data-n="${b.dataset.n}"]`).focus({preventScroll:true})}),today:()=>shift(()=>{cur=today();render()}),
-  acc:b=>{const id=b.dataset.id;if(!id)sel.clear();else sel.has(id)?sel.delete(id):sel.add(id);if(sel.size&&sel.size===accounts().length)sel.clear();render();$(`#cards [data-id="${id}"]`)?.focus({preventScroll:true})},
+  acc:(b,add)=>{const id=b.dataset.id,only=sel.size===1&&sel.has(id);if(add&&id)sel.has(id)?sel.delete(id):sel.add(id);else{sel.clear();if(id&&!only)sel.add(id)}if(add&&sel.size===accounts().length)sel.clear();render();$(`#cards [data-id="${id}"]`)?.focus({preventScroll:true})},
   carry:()=>toast('This keeps your balance right for days you cleared. It is not counted as spent or received.'),
   manage:()=>{ACT.settings();$('#spacebox').closest('section').scrollIntoView()},snooze:async()=>{snoozed=today();await kvSet('snooze',snoozed);warn()},
   clear:()=>clearDays(),keep:()=>setKeep(),
@@ -880,6 +881,8 @@ const ACT={
   deltag:b=>{put('tags',b.dataset.id,{del:1});drawSet()},backup:()=>backup().catch(()=>toast('The backup could not be made. Try again.'))};
 async function tryLink(b,u,k){b.disabled=true;const t=b.textContent;b.textContent='Linking';try{await connect(u,k);applyFont();render();drawSet();toast(syncErr||'Linked to your Drive')}catch(e){toast(e.message==='offline'?'You are offline. Connect to the internet and try again.':e.message)}b.disabled=false;b.textContent=t}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)ACT[b.dataset.act](b)});
+// press and hold (or right-click) a card to view several accounts together
+$('#cards').addEventListener('contextmenu',ev=>{const b=ev.target.closest('[data-act=acc]');if(b){ev.preventDefault();ACT.acc(b,true)}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='jump'&&t.value)shift(()=>{cur=t.value;render()});else if(t.id==='ftag'){fTag=t.value;render()}else if(t.id==='fhow'){fHow=t.value;render()}
   else if(t.closest('#clearbox'))clearPreview();else if(t.id==='worst'){put('set','worst',{v:Math.min(200,Math.max(0,Math.round(+t.value||0)))});drawSpace();warn()}else if(t.id==='reserve'){put('set','reserve',{v:Math.max(0,+t.value||0)});drawSpace();warn()}
