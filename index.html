@@ -344,6 +344,11 @@ body:not(.ready) .float{display:none}
 .warn button{white-space:nowrap}.warn .act{padding:10px 16px}
 @media (max-width:900px){.warn{gap:10px;padding:14px 16px}.warned .float{bottom:calc(216px + env(safe-area-inset-bottom))}}
 .card{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.cashbox{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;gap:5px 14px;border-top:1px dashed;margin-top:7px;padding-top:9px}
+.two2{grid-template-columns:1fr 1fr!important}
+.card.cash{border-radius:2px;outline:1px solid var(--soft);outline-offset:-6px}.card.cash .emv{border-radius:50%;width:20px;height:20px;background:none}.card.cash[aria-pressed=true] .emv{background:none}.card.cash:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.tell{background:var(--chip);color:var(--chipInk);padding:16px 20px;margin-bottom:26px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}.tell p{flex:1 1 260px}.tell>div{display:flex;gap:18px;align-items:center;margin-left:auto}.tell .act{background:var(--chipInk);color:var(--chip)}
+.lead+.lead{margin-top:-28px}
 </style>
 </head>
 <body>
@@ -383,6 +388,7 @@ body:not(.ready) .float{display:none}
   <label class="f wide"><span>Amount</span><div class="money">₹<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required></div></label>
   <label class="f"><span id="fromlab">Account</span><select name="acc"></select></label>
   <label class="f" id="towrap" hidden><span>To account</span><select name="to"></select></label>
+  <small class="wide" id="atm" hidden>Took cash from an ATM? Transfer from your bank to Cash. Put cash in the bank? Transfer from Cash to your bank.</small>
   <label class="f"><span>Payment type</span><select name="how"></select></label>
   <label class="f"><span>Date</span><input name="d" type="date" required></label>
   <label class="f"><span>Time (optional)</span><input name="time" type="time"></label>
@@ -397,9 +403,11 @@ body:not(.ready) .float{display:none}
 
 <dialog id="adlg" aria-labelledby="at"><form id="aform" method="dialog" novalidate style="grid-template-columns:1fr">
   <h2 class="disp" id="at">Add account</h2>
-  <label class="f"><span>Account name</span><input name="name" maxlength="40" required autocomplete="off" placeholder="HDFC Savings, Cash wallet"></label>
-  <label class="f"><span>Balance</span><div class="money">₹<input name="start" type="number" step="0.01" inputmode="decimal" required></div></label>
-  <label class="f"><span>Balance at the start of</span><input name="from" type="date" required></label>
+  <div class="kinds two2" role="radiogroup" aria-label="Kind of account"><label><input type="radio" name="type" value="bank" checked><span>Bank</span></label><label><input type="radio" name="type" value="cash"><span>Cash</span></label></div>
+  <label class="f"><span>Account name</span><input name="name" maxlength="40" required autocomplete="off" placeholder="HDFC Savings"></label>
+  <label class="f"><span id="ballab">Balance</span><div class="money">₹<input name="start" type="number" step="0.01" inputmode="decimal" required></div></label>
+  <small id="cashhint" hidden>Count what is in your purse and type it here. You can correct it the same way any time.</small>
+  <label class="f" id="fromwrap"><span>Balance at the start of</span><input name="from" type="date" required></label>
   <label class="check" id="hidewrap"><input type="checkbox" name="hide"> Hide this account's card</label>
   <div class="end"><button type="button" class="del lnk" id="adel" hidden>Delete</button><button type="button" data-act="close">Cancel</button><button class="act" type="submit">Save account</button></div>
 </form></dialog>
@@ -497,6 +505,11 @@ function entries(){return cache||=live('entries').sort((a,b)=>a.d<b.d?-1:a.d>b.d
 const accounts=()=>live('accounts').sort((a,b)=>(a.n||0)-(b.n||0));
 const accName=id=>S.accounts[id]?.name||'Deleted account';
 let sel=new Set;
+// cash is money in hand, never part of the bank balance. Accounts named like "Cash wallet" count as cash unless the person says otherwise.
+const isCash=id=>{const a=S.accounts[id];return!!a&&(a.cash??/\bcash\b/i.test(a.name||''))};
+const group=c=>new Set(['',...accounts().filter(a=>isCash(a.id)===c).map(a=>a.id)]);
+const banks=()=>group(false),cashes=()=>group(true),base=()=>sel.size?sel:banks();
+const hasCash=()=>cashes().size>1;
 const has=(ids,a)=>!ids.size||ids.has(a);
 // effect of one entry on the chosen accounts
 const delta=(x,ids)=>x.kind==='self'?(has(ids,x.to)?x.amount:0)-(has(ids,x.acc)?x.amount:0):has(ids,x.acc)?(x.kind==='spent'?-x.amount:x.amount):0;
@@ -505,9 +518,9 @@ function balance(ids,upto){let t=0;
   for(const a of accounts()){if(ids.size&&!ids.has(a.id))continue;t+=+a.start;const one=new Set([a.id]);
     for(const x of entries()){if(x.acc!==a.id&&x.to!==a.id)continue;if(x.d<=upto&&x.d>=a.from)t+=delta(x,one);else if(x.d>upto&&x.d<a.from)t-=delta(x,one)}}
   return r2(t)}
-const mineOnly=x=>has(sel,x.acc)||(x.kind==='self'&&has(sel,x.to));
-function sums(a,b){const o={spent:0,received:0,moved:0,net:0,carry:0,n:0};
-  for(const x of entries()){if(x.d<a||x.d>b||!mineOnly(x))continue;o.n++;if(x.kind==='self'){o.moved+=x.amount;o.net+=delta(x,sel)}else o[x.kind]+=x.amount}return o}
+const inSet=(x,ids)=>has(ids,x.acc)||(x.kind==='self'&&has(ids,x.to)),mineOnly=x=>inSet(x,sel);
+function sums(a,b,ids=base()){const o={spent:0,received:0,moved:0,net:0,carry:0,n:0};
+  for(const x of entries()){if(x.d<a||x.d>b||!inSet(x,ids))continue;o.n++;if(x.kind==='self'){o.moved+=x.amount;o.net+=delta(x,ids)}else o[x.kind]+=x.amount}return o}
 function tagList(){const s=new Set(TAGS.filter(t=>!S.tags[t]?.del));for(const t of live('tags'))s.add(t.id);return[...s]}
 
 /* ---------- views ---------- */
@@ -525,7 +538,7 @@ function render(){
   paint();document.body.classList.toggle('ready',accounts().length>0);document.body.classList.toggle('dashon',view==='dash');const v=per(),[a,b]=range(v,cur),t=today(),accs=accounts();
   for(const id of sel)if(!S.accounts[id]||S.accounts[id].del)sel.delete(id);
   const running=a<=t&&t<=b&&v!=='day',cut=running?t:b,s=sums(a,b),later=running&&sums(addD(t,1),b).n>0;
-  const open=balance(sel,addD(a,-1)),close=balance(sel,b),th=themeOf(cur);
+  const ids=base(),cs=!sel.size&&hasCash()?sums(a,b,cashes()):null,open=balance(ids,addD(a,-1)),close=balance(ids,b),th=themeOf(cur);
   const num=v==='day'?+cur.slice(8):v==='week'?(+a.slice(8))+'–'+(+b.slice(8)):v==='month'?fmt(a,{month:'short'}):a.slice(0,4);
   const name=v==='day'?th.name:v==='week'?(a.slice(5,7)===b.slice(5,7)?fmt(a,{month:'long',year:'numeric'}):fmt(a,{month:'short'})+' to '+fmt(b,{month:'short',year:'numeric'})):v==='month'?fmt(a,{month:'long',year:'numeric'}):'The year';
   const line=v==='day'?fmt(cur,{weekday:'long'})+', '+fmt(cur,{month:'long',year:'numeric'}):'In '+th.name;
@@ -533,21 +546,25 @@ function render(){
   const inside=a<=t&&t<=b;
   $('#chip').innerHTML=`<div class="top"><p class="disp num ${v==='week'||v==='year'||v==='month'?'mid':''}">${num}</p><div class="steps"><button data-act="step" data-n="-1" aria-label="Previous ${v}">${arrow(-1)}</button><button data-act="step" data-n="1" aria-label="Next ${v}">${arrow(1)}</button></div></div>
    <p class="disp name">${esc(name)}</p><p class="date"><label class="datebtn">${line}<input type="date" id="jump" value="${cur}" aria-label="Go to a date"></label></p><button class="today" data-act="today" ${inside?'aria-current="date"':''}>Today</button>
-   <dl>${sel.size?`<dt>Showing</dt><dd>${esc([...sel].map(accName).join(', '))}</dd>`:''}${row('Opening',open)}${row('Received',s.received)}${row('Spent',s.spent)}${s.moved?(s.net&&sel.size?row(s.net<0?'Transferred out':'Transferred in',Math.abs(s.net)):row('Transferred',s.moved)):''}${s.carry?row('Carried forward',s.carry):''}<div class="close"><dt>${later||a>t?'Expected closing':running?'Balance today':'Closing'}</dt><dd><b>${inr(close)}</b></dd></div>${later?row('Balance today',balance(sel,t)):''}</dl>`;
+   <dl>${sel.size?`<dt>Showing</dt><dd>${esc([...sel].map(accName).join(', '))}</dd>`:''}${row('Opening',open)}${row('Received',s.received)}${row('Spent',s.spent)}${s.moved?(s.net?row(sel.size?(s.net<0?'Transferred out':'Transferred in'):s.net<0?'Moved to cash':'Moved from cash',Math.abs(s.net)):row('Transferred',s.moved)):''}${s.carry?row('Carried forward',s.carry):''}<div class="close"><dt>${later||a>t?'Expected closing':running?'Balance today':'Closing'}</dt><dd><b>${inr(close)}</b></dd></div>${later?row('Balance today',balance(ids,t)):''}${cs?`<div class="cashbox">${cs.received?row('Cash received',cs.received):''}${cs.spent?row('Cash spent',cs.spent):''}${row('Cash in hand',balance(cashes(),cut))}</div>`:''}</dl>`;
   const w=monday(cur);
   $('#week').innerHTML=[0,1,2,3,4,5,6].map(i=>{const d=addD(w,i),q=themeOf(d);return`<button data-act="day" data-d="${d}" style="${plusTheme(q)}" ${d===cur?'aria-current="date"':''} aria-label="${fmt(d,{weekday:'long',day:'numeric',month:'long'})}, ${esc(q.name)}"><span>${fmt(d,{weekday:'short'})}</span><b>${+d.slice(8)}</b></button>`}).join('');
-  const cards=accs.filter(x=>!x.hide||sel.has(x.id));
+  const cards=accs.filter(x=>!x.hide||sel.has(x.id)).sort((p,q)=>isCash(p.id)-isCash(q.id));
   const cx=$('#cards').scrollLeft;
-  $('#cards').innerHTML=(accs.length?`<button class="card" data-act="acc" data-id="" aria-pressed="${!sel.size}"><i class="emv"></i><span><span class="who">All accounts</span><span class="bal">${inr(balance(new Set,cut))}</span></span></button>`:'')+cards.map(x=>`<button class="card" data-act="acc" data-id="${x.id}" aria-pressed="${sel.has(x.id)}"><i class="emv"></i><span><span class="who">${esc(x.name)}</span><span class="bal">${inr(balance(new Set([x.id]),cut))}</span></span></button>`).join('')+'<button class="card addc" data-act="newacc"><span class="plus" aria-hidden="true">+</span><span>Add account</span></button>';
+  $('#cards').innerHTML=(accs.length?`<button class="card" data-act="acc" data-id="" aria-pressed="${!sel.size}"><i class="emv"></i><span><span class="who">All banks</span><span class="bal">${inr(balance(banks(),cut))}</span></span></button>`:'')+cards.map(x=>`<button class="card${isCash(x.id)?' cash':''}" data-act="acc" data-id="${x.id}" aria-pressed="${sel.has(x.id)}"><i class="emv"></i><span><span class="who">${esc(x.name)}</span><span class="bal">${inr(balance(new Set([x.id]),cut))}</span></span></button>`).join('')+(accs.length&&!hasCash()?'<button class="card addc" data-act="newcash"><span class="plus" aria-hidden="true">+</span><span>Add cash</span></button>':'')+'<button class="card addc" data-act="newacc"><span class="plus" aria-hidden="true">+</span><span>Add account</span></button>';
   $('#cards').scrollLeft=cx;
   const nav=VIEWS.map(([k,l])=>`<button data-act="view" data-v="${k}" ${k===view?'aria-current="page"':''}>${l}</button>`).join('');$('#nav').innerHTML=nav;$('#tabs').innerHTML=nav;
   $('#foot').hidden=view!=='day';
-  $('#ledger').innerHTML=!accs.length?welcome():view==='day'?dayView():view==='week'?weekView(a):view==='month'?monthView(a,b):view==='year'?yearView(a):dashView(a,b,cut);
+  $('#ledger').innerHTML=!accs.length?welcome():cashAsk()+(view==='day'?dayView():view==='week'?weekView(a):view==='month'?monthView(a,b):view==='year'?yearView(a):dashView(a,b,cut));
   const nt=$('#note');if(document.activeElement!==nt||nt.dataset.d!==cur){nt.value=S.notes[cur]?.del?'':S.notes[cur]?.t||'';nt.dataset.d=cur}
   loadPrints();status();warn();
 }
-const welcome=()=>`<div class="lhead"><h2 class="disp">Start with your accounts</h2></div><div class="empty"><p>Add each bank account, and your cash, with the balance it holds now. Every entry after that adds to it or takes from it.</p><button class="act" data-act="newacc">Add account</button><p style="margin-top:20px">Already using Daybook on another device? <button class="lnk" data-act="settings">Link it in Settings</button></p></div>`;
-const meta=x=>(x.kind==='self'?`<span>${esc(accName(x.acc))} to ${esc(accName(x.to))}</span>`:`<span>${esc(x.tag)}</span><span>${esc(accName(x.acc))}</span>`)+`<span>${esc(x.how)}</span>${x.sid?'<span>Repeats</span>':''}`;
+const stray=()=>entries().filter(x=>x.how==='Cash'&&(x.kind==='spent'||x.kind==='received')&&S.accounts[x.acc]&&!isCash(x.acc));
+function cashAsk(){const n=S.set.cashAsk?.v?0:stray().length;return n?`<div class="tell"><p>${n===1?'1 entry paid in cash is':n+' entries paid in cash are'} still counted in your bank balance. Move ${n===1?'it':'them'} to Cash?</p><div><button class="lnk" data-act="leavecash">Leave as is</button><button class="act" data-act="movecash">Move to Cash</button></div></div>`:''}
+// the one built-in cash account has a fixed id, so two devices never make two of it
+function cashId(){const c=accounts().filter(a=>isCash(a.id));const k=c.find(a=>!a.hide)||c[0];if(k)return k.id;put('accounts','cash',{name:'Cash',start:0,from:today(),cash:true,n:Date.now()});return'cash'}
+const welcome=()=>`<div class="lhead"><h2 class="disp">Start with your accounts</h2></div><div class="empty"><p>Add each bank account, and your cash, with the balance it holds now. Cash is kept apart from your bank balance.</p><button class="act" data-act="newacc">Add account</button><p style="margin-top:20px">Already using Daybook on another device? <button class="lnk" data-act="settings">Link it in Settings</button></p></div>`;
+const meta=x=>(x.kind==='self'?`<span>${esc(accName(x.acc))} to ${esc(accName(x.to))}</span>`:`<span>${esc(x.tag)}</span><span>${esc(accName(x.acc))}</span>`)+`${x.how==='Cash'?'':`<span>${esc(x.how)}</span>`}${x.sid?'<span>Repeats</span>':''}`;
 const signed=x=>(x.kind==='spent'?'−':x.kind==='received'?'+':'')+inr(x.amount);
 const entryRow=x=>x.kind==='carry'?`<li><button class="open" data-act="carry"><time></time><span><span class="desc">Carried forward</span><span class="meta"><span>${esc(accName(x.acc))}</span><span>From days you cleared</span></span></span></button><span></span><span class="amt">${x.amount>0?'+':''}${inr(x.amount)}</span></li>`:`<li><button class="open ${x.d>today()?'later':''}" data-act="edit" data-id="${x.id}"><time>${clock(x.time)}</time><span><span class="desc">${esc(x.desc)}</span><span class="meta">${meta(x)}</span></span></button>${x.photo?`<button class="print" data-act="photo" data-id="${x.id}" data-ph="${x.photo}" aria-label="Open photo for ${esc(x.desc)}"></button>`:'<span></span>'}<span class="amt">${signed(x)}${x.kind==='self'?'<small>moved</small>':''}</span></li>`;
 function dayView(){const l=entries().filter(x=>x.d===cur&&mineOnly(x));
@@ -555,7 +572,7 @@ function dayView(){const l=entries().filter(x=>x.d===cur&&mineOnly(x));
 function grouped(l){let d='',h='';for(const x of l){if(x.d!==d){d=x.d;const t=themeOf(d);h+=`<li class="grp" style="${plusTheme(t)}"><button class="lnk" data-act="day" data-d="${d}">${fmt(d,{weekday:'long',day:'numeric',month:'long'})}</button><span>${t.name}</span></li>`}h+=entryRow(x)}return h}
 function weekView(a){let h='';
   for(let i=0;i<7;i++){const d=addD(a,i),t=themeOf(d),p=photosOf(t.k),s=sums(d,d),l=entries().filter(x=>x.d===d&&mineOnly(x));
-    h+=`<button class="band" data-act="day" data-d="${d}" style="${plusTheme(t)}"><span class="ph" style="${p?`background-image:url(${p.cells[i%p.cells.length]})`:''}"></span><span class="bt"><span class="disp bd">${fmt(d,{weekday:'long'})} ${+d.slice(8)}</span><span class="ls">${l.length?esc(l.map(x=>x.desc).join(', ')):'No entries'}</span></span><span class="bm"><b>${inr(s.spent)}</b><span>spent</span>${s.received?`<span>${inr(s.received)} in</span>`:''}</span></button>`}
+    h+=`<button class="band" data-act="day" data-d="${d}" style="${plusTheme(t)}"><span class="ph" style="${p?`background-image:url(${p.cells[i%p.cells.length]})`:''}"></span><span class="bt"><span class="disp bd">${fmt(d,{weekday:'long'})} ${+d.slice(8)}</span><span class="ls">${l.length?esc(l.map(x=>x.desc).join(', ')):'No entries'}</span></span><span class="bm"><b>${inr(s.spent)}</b><span>spent</span>${s.received?`<span>${inr(s.received)} in</span>`:''}${!sel.size&&(q=>q.spent||q.received)(sums(d,d,cashes()))?(q=>(q.spent?`<span>${inr(q.spent)} cash</span>`:'')+(q.received?`<span>${inr(q.received)} cash in</span>`:''))(sums(d,d,cashes())):''}</span></button>`}
   const l=entries().filter(x=>x.d>=a&&x.d<=addD(a,6)&&mineOnly(x));
   return`<div class="lhead"><h2 class="disp">Seven days</h2><button class="act" data-act="add">Add entry</button></div><div class="bands bleed">${h}</div>${l.length?`<div class="lhead" style="margin-top:36px"><h2 class="disp">Entries</h2></div><ul class="rows">${grouped(l)}</ul>`:''}`}
 function monthView(a,b){const lead=(D(a).getDay()+6)%7;let h='<span></span>'.repeat(lead);
@@ -564,7 +581,7 @@ function monthView(a,b){const lead=(D(a).getDay()+6)%7;let h='<span></span>'.rep
   return`<div class="lhead"><h2 class="disp">${fmt(a,{month:'long'})}</h2><button class="act" data-act="add">Add entry</button></div><div class="bleed"><div class="dow">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<span>${x}</span>`).join('')}</div><div class="cal">${h}</div></div><div class="lhead" style="margin-top:36px"><h2 class="disp">Entries</h2></div><ul class="rows">${grouped(l)||'<li class="empty" style="display:block">No entries this month yet.</li>'}</ul>`}
 function yearView(a){let h='';
   for(let m=0;m<12;m++){const s0=addM(a,m),e=addD(addM(s0,1),-1),s=sums(s0,e);let c='<i></i>'.repeat((D(s0).getDay()+6)%7);for(let d=s0;d<=e;d=addD(d,1))c+=`<i style="background:${themeOf(d).chip}"></i>`;
-    h+=`<button data-act="month" data-d="${s0}"><span class="disp mn">${fmt(s0,{month:'long'})}</span><span class="mini" aria-hidden="true">${c}</span><span class="mt"><span>Spent</span><span>${inr(s.spent)}</span><span>Received</span><span>${inr(s.received)}</span><span>Closing</span><span>${inr(balance(sel,e))}</span></span></button>`}
+    h+=`<button data-act="month" data-d="${s0}"><span class="disp mn">${fmt(s0,{month:'long'})}</span><span class="mini" aria-hidden="true">${c}</span><span class="mt"><span>Spent</span><span>${inr(s.spent)}</span><span>Received</span><span>${inr(s.received)}</span><span>Closing</span><span>${inr(balance(base(),e))}</span>${!sel.size&&hasCash()?(q=>q.spent?`<span>Cash spent</span><span>${inr(q.spent)}</span>`:'')(sums(s0,e,cashes())):''}</span></button>`}
   return`<div class="lhead"><h2 class="disp">Twelve months</h2><button class="act" data-act="add">Add entry</button></div><div class="months">${h}</div>`}
 function buckets(a,b){
   if(dper==='day')return[['Morning','','11:59'],['Afternoon','12:00','16:59'],['Evening','17:00','20:59'],['Night','21:00','99']].map(([l,f,t])=>({l,full:l+(l==='Morning'?' and any time':''),t:themeOf(a),f:x=>(x.time||'')>=f&&(x.time||'')<=t}));
@@ -572,9 +589,10 @@ function buckets(a,b){
   const o=[];for(let d=a;d<=b;d=addD(d,1)){const q=d,n=+d.slice(8);o.push({l:dper==='week'?fmt(d,{weekday:'short'}):(n===1||n%5===0)?n:'',full:fmt(d,{weekday:'long',day:'numeric',month:'long'}),t:themeOf(d),f:x=>x.d===q})}return o}
 const WORD={day:'day',week:'week',month:'month',year:'year'};
 function dashView(a,b){
-  const t=today(),cutB=a<=t&&t<b?t:b,flt=x=>mineOnly(x)&&(!fTag||x.tag===fTag)&&(!fHow||x.how===fHow),all=entries().filter(x=>x.d>=a&&x.d<=b&&(x.kind==='spent'||x.kind==='received')&&flt(x)),sp=all.filter(x=>x.kind==='spent'),rc=all.filter(x=>x.kind==='received');
+  const t=today(),cutB=a<=t&&t<b?t:b,fx=x=>(!fTag||x.tag===fTag)&&(!fHow||x.how===fHow),B=base(),flt=x=>inSet(x,B)&&fx(x),all=entries().filter(x=>x.d>=a&&x.d<=b&&(x.kind==='spent'||x.kind==='received')&&flt(x)),sp=all.filter(x=>x.kind==='spent'),rc=all.filter(x=>x.kind==='received');
   const T=l=>r2(l.reduce((s,x)=>s+x.amount,0)),ts=T(sp),tr=T(rc);
   // compare like with like: a period still running is compared with the same number of days before it
+  const cz=sel.size?[]:entries().filter(x=>x.d>=a&&x.d<=b&&isCash(x.acc)&&fx(x)),cS=T(cz.filter(x=>x.kind==='spent')),cR=T(cz.filter(x=>x.kind==='received'));
   const due=cutB<b?T(entries().filter(x=>x.d>cutB&&x.d<=b&&x.kind==='spent'&&flt(x))):0,span=Math.round((D(cutB)-D(a))/864e5),pa=range(dper,step(dper,a,-1))[0];let pb=range(dper,pa)[1];if(cutB!==b){const q=addD(pa,span);if(q<pb)pb=q}
   const prev=T(entries().filter(x=>x.d>=pa&&x.d<=pb&&x.kind==='spent'&&flt(x))),now=T(sp.filter(x=>x.d<=cutB));
   const rel=!prev&&!now?'':!prev?`Nothing was spent in the ${WORD[dper]} before.`:now===prev?`The same as the ${WORD[dper]} before.`:`${inr(Math.abs(now-prev))} ${now<prev?'less':'more'} than ${cutB!==b?'the same days of ':''}the ${WORD[dper]} before.`;
@@ -587,7 +605,7 @@ function dashView(a,b){
   const opt=(l,v,first)=>`<option value="">${first}</option>`+l.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
   const big=sp.slice().sort((p,q)=>q.amount-p.amount).slice(0,5);
   return`<div class="dash"><div class="ctl"><div class="seg" role="group" aria-label="Period">${VIEWS.slice(0,4).map(([k,l])=>`<button data-act="dper" data-v="${k}" aria-pressed="${k===dper}">${l}</button>`).join('')}</div><select id="ftag" aria-label="Filter by tag">${opt(tagList(),fTag,'All tags')}</select><select id="fhow" aria-label="Filter by payment type">${opt(HOWS,fHow,'All payment types')}</select></div>
-  <p class="lead">You spent ${inr(ts)} and received ${inr(tr)}. ${due?`${inr(due)} of the spending is dated after today. `:''}${rel?(due?'Up to today, you spent '+(rel.startsWith('₹')?rel:inr(now)+'. '+rel):rel):''}</p>
+  <p class="lead">${sel.size?'You':'From your banks, you'} spent ${inr(ts)} and received ${inr(tr)}. ${due?`${inr(due)} of the spending is dated after today. `:''}${rel?(due?'Up to today, you spent '+(rel.startsWith('₹')?rel:inr(now)+'. '+rel):rel):''}</p>${!sel.size&&hasCash()?`<p class="lead">In cash, you spent ${inr(cS)}${cR?` and received ${inr(cR)}`:''}. <button class="lnk" data-act="seecash">See cash only</button></p>`:''}
   <div>${plot(sp,'s','')}</div>
   <div><h3>Spending by tag</h3>${by(sp,x=>x.tag,id,'t')}</div>
   <div class="two"><div><h3>By payment type</h3>${by(sp,x=>x.how,id,'h')}</div><div><h3>By account</h3>${by(sp,x=>x.acc,accName,'a')}</div></div>
@@ -608,30 +626,38 @@ const dropPhoto=id=>dropPhotos([id]);
 /* ---------- entry form ---------- */
 const F=$('#form').elements;let editing=null,pic=null,picBlob=null;
 F.how.innerHTML=HOWS.map(h=>`<option>${h}</option>`).join('');
-function fForm(){const self=F.kind.value==='self';$('#towrap').hidden=!self;$('#tagwrap').hidden=self;$('#fromlab').textContent=self?'From account':'Account';
+let lastBank='';
+function pair(from){if(F.kind.value==='self')return;const c=F.acc.value==='+cash'||isCash(F.acc.value);
+  if(from==='acc'){if(c)F.how.value='Cash';else if(F.how.value==='Cash')F.how.value=S.set.lastHow?.v&&S.set.lastHow.v!=='Cash'?S.set.lastHow.v:'UPI'}
+  else if(F.how.value==='Cash'&&!c)F.acc.value=([...F.acc.options].find(o=>o.value==='+cash'||isCash(o.value))||{}).value;
+  else if(F.how.value!=='Cash'&&c){const o=[...F.acc.options].find(o=>o.value===lastBank)||[...F.acc.options].find(o=>o.value!=='+cash'&&!isCash(o.value));if(o)F.acc.value=o.value}
+  if(!isCash(F.acc.value)&&F.acc.value!=='+cash')lastBank=F.acc.value}
+function fForm(){$('#atm').hidden=F.kind.value!=='self';const self=F.kind.value==='self';$('#towrap').hidden=!self;$('#tagwrap').hidden=self;$('#fromlab').textContent=self?'From account':'Account';
   const rep=F.rep.checked;$('#repopts').hidden=!rep;$('#rephint').hidden=!rep;$('#repunit').textContent={m:'months',w:'weeks',y:'years'}[F.freq.value];
   if(rep&&F.d.value&&+F.times.value>1)$('#rephint').textContent=`Added on ${+F.times.value} dates, the last on ${fmt(occ(F.d.value,F.freq.value,Math.min(+F.times.value,600)-1),{day:'numeric',month:'long',year:'numeric'})}.`}
 const occ=(d,f,i)=>f==='w'?addD(d,7*i):addM(d,f==='y'?12*i:i);
 function drawTags(on){const l=tagList();if(on&&!l.includes(on))l.push(on);$('#tags').innerHTML=l.map(t=>`<label><input type="radio" name="tag" value="${esc(t)}" ${t===on?'checked':''}><span>${esc(t)}</span></label>`).join('')+'<input class="new" id="newtag" placeholder="New tag" aria-label="New tag" maxlength="24" autocomplete="off">'}
 async function prevPic(){const u=picBlob?URL.createObjectURL(picBlob):pic?await photoUrl(pic):null;$('#prev').hidden=!u;$('#prev').style.backgroundImage=u?`url(${u})`:'';$('#unpic').hidden=!(picBlob||pic)}
 function openForm(x){const accs=accounts();if(!accs.length)return openAcc();
-  editing=x||null;$('#form').reset();const o=accs.filter(a=>!a.hide||a.id===x?.acc||a.id===x?.to).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');F.acc.innerHTML=o;F.to.innerHTML=o;
+  editing=x||null;$('#form').reset();const o=accs.filter(a=>!a.hide||a.id===x?.acc||a.id===x?.to).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');{const q=hasCash()?o:o+'<option value="+cash">Cash</option>';F.acc.innerHTML=q;F.to.innerHTML=q}lastBank='';
   $('#dt').textContent=x?'Edit entry':'Add entry';$('#save').textContent=x?'Save changes':'Save entry';$('#del').hidden=!x;$('#repwrap').hidden=!!x;$('#scopewrap').hidden=!x?.sid;
   pic=x?.photo||null;picBlob=null;prevPic();drawTags(x?x.tag:fTag||S.set.lastTag?.v||'Food');
   const la=S.set.lastAcc?.v;F.acc.value=x?x.acc:sel.size===1?[...sel][0]:accs.some(a=>a.id===la&&!a.hide)?la:F.acc.options[0]?.value;
-  F.to.value=x?.to||[...F.to.options].map(q=>q.value).find(v=>v!==F.acc.value)||'';F.d.value=x?x.d:cur;F.time.value=x?x.time||'':new Date().toTimeString().slice(0,5);
+  if(!F.acc.value)F.acc.selectedIndex=0;F.to.value=x?.to||[...F.to.options].map(q=>q.value).find(v=>v!==F.acc.value)||'';F.d.value=x?x.d:cur;F.time.value=x?x.time||'':new Date().toTimeString().slice(0,5);
   F.how.value=x?x.how:S.set.lastHow?.v||'UPI';if(x){F.kind.value=x.kind;F.amount.value=x.amount;F.desc.value=x.desc}
+  if(!x)pair(sel.size===1?'acc':'how');else if(!isCash(x.acc))lastBank=x.acc;
   F.to.setCustomValidity('');fForm();$('#dlg').showModal();if(!x)F.amount.focus();else $('#dt').scrollIntoView()}
-$('#form').addEventListener('input',()=>{F.to.setCustomValidity('');F.d.setCustomValidity('');fForm()});$('#form').addEventListener('change',fForm);
+$('#form').addEventListener('input',()=>{F.to.setCustomValidity('');F.d.setCustomValidity('');fForm()});$('#form').addEventListener('change',ev=>{if(ev.target.name==='acc'||ev.target.name==='how')pair(ev.target.name);else if(ev.target.name==='kind')pair('acc');fForm()});
 $('#pic').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;try{picBlob=await shrink(f);prevPic()}catch{toast('That file could not be read as a photo. Try a JPG or PNG.')}ev.target.value=''};
 $('#unpic').onclick=()=>{pic=picBlob=null;prevPic()};
 $('#form').onsubmit=async ev=>{ev.preventDefault();const self=F.kind.value==='self';F.desc.required=!self;
   F.to.setCustomValidity(self&&(!F.to.value||F.to.value===F.acc.value)?'Choose a different account to move the money to':'');
   F.d.setCustomValidity(floorDay()&&F.d.value<floorDay()?`Daybook has cleared days before ${fmt(floorDay(),{day:'numeric',month:'long',year:'numeric'})}. Choose a later date.`:'');
   F.times.disabled=!F.rep.checked;if(!$('#form').reportValidity()){F.times.disabled=false;return}F.times.disabled=false;
+  const real=v=>v==='+cash'?cashId():v,theAcc=real(F.acc.value),theTo=self?real(F.to.value):null;
   const nt=$('#newtag').value.trim();if(nt)put('tags',nt,{});
   let ph=pic,ps=editing?.photo===pic?editing?.ps:0;if(picBlob){ph=uid();ps=picBlob.size;try{await phSet(ph,picBlob)}catch{toast('The photo could not be saved. This device may be out of storage.');return}if(link)queue.push({id:ph})}
-  const x={d:F.d.value,time:F.time.value,kind:F.kind.value,amount:r2(+F.amount.value),acc:F.acc.value,to:self?F.to.value:null,how:F.how.value,tag:self?'':nt||F.tag.value||'Other',desc:F.desc.value.trim()||'Self transfer',photo:ph,...(ph&&ps?{ps}:{})};
+  const x={d:F.d.value,time:F.time.value,kind:F.kind.value,amount:r2(+F.amount.value),acc:theAcc,to:theTo,how:F.how.value,tag:self?'':nt||F.tag.value||'Other',desc:F.desc.value.trim()||'Self transfer',photo:ph,...(ph&&ps?{ps}:{})};
   const old=editing;let msg='Entry saved';
   if(old){msg='Changes saved';
     if(old.sid&&F.scope.value==='next'){const move=dayN(x.d)-dayN(old.d);for(const e of entries().filter(e=>e.sid===old.sid&&e.d>=old.d))put('entries',e.id,{...e,...x,d:move?addD(e.d,move):e.d})}
@@ -649,10 +675,16 @@ $('#askyes').onclick=()=>{const f=askDone;askDone=null;$('#ask').close();f?.(tru
 
 /* ---------- accounts ---------- */
 const AF=$('#aform').elements;let accEd=null;
-function openAcc(a){accEd=a||null;$('#aform').reset();$('#at').textContent=a?'Edit account':'Add account';AF.from.value=a?a.from:today();if(a){AF.name.value=a.name;AF.start.value=a.start;AF.hide.checked=!!a.hide}$('#hidewrap').hidden=$('#adel').hidden=!a;$('#adlg').showModal()}
+function accForm(){$('#cashhint').textContent='Count what is in your purse and type it here. You can correct it the same way any time.';const c=AF.type.value==='cash';$('#fromwrap').hidden=c;$('#ballab').textContent=c?'Cash you have now':'Balance';$('#cashhint').hidden=!c;if(c&&!AF.name.value)AF.name.value='Cash';else if(!c&&!accEd&&AF.name.value==='Cash')AF.name.value=''}
+$('#aform').addEventListener('change',ev=>{if(ev.target.name==='type'){typed=true;accForm()}});
+let typed=false;AF.name.addEventListener('input',()=>{if(!accEd&&!typed&&/\bcash\b/i.test(AF.name.value)&&AF.type.value!=='cash'){AF.type.value='cash';accForm()}});
+function openAcc(a){accEd=a?.id?a:null;typed=false;$('#aform').reset();$('#at').textContent=a?.id?'Edit account':a?'Add cash':'Add account';AF.from.value=a?.from||today();AF.type.value=a&&(a.id?isCash(a.id):a.cash)?'cash':'bank';if(a){AF.name.value=a.name;AF.start.value=a.id?(isCash(a.id)?balance(new Set([a.id]),today()):a.start):'';AF.hide.checked=!!a.hide}accForm();$('#hidewrap').hidden=$('#adel').hidden=!a?.id;$('#adlg').showModal()}
 $('#aform').onsubmit=ev=>{ev.preventDefault();if(!$('#aform').reportValidity())return;const o={name:AF.name.value.trim(),start:r2(+AF.start.value),from:AF.from.value,hide:AF.hide.checked,n:accEd?accEd.n:Date.now(),...(accEd?.fold?{fold:accEd.fold}:{})};
   if(!o.name){AF.name.value='';$('#aform').reportValidity();return}
-  put('accounts',accEd?accEd.id:uid(),o);navigator.storage?.persist?.().catch(()=>{});$('#adlg').close();render();if($('#sdlg').open)drawSet();toast(accEd?'Account saved':'Account added')};
+  const c=AF.type.value==='cash',id=accEd?accEd.id:c&&!S.accounts.cash?'cash':uid();o.cash=c;
+  // for cash the person types what is in hand right now, so today's entries are already inside that figure
+  if(c){const one=new Set([id]);if(accEd&&isCash(id)&&o.start===balance(one,today())){o.start=accEd.start;o.from=accEd.from}else{o.from=today();o.start=r2(o.start-entries().filter(x=>x.d===today()&&inSet(x,one)).reduce((t,x)=>t+delta(x,one),0))}}
+  put('accounts',id,o);navigator.storage?.persist?.().catch(()=>{});$('#adlg').close();render();if($('#sdlg').open)drawSet();toast(accEd?'Account saved':'Account added')};
 $('#adel').onclick=async()=>{const n=entries().filter(x=>x.acc===accEd.id||x.to===accEd.id).length;if(n)return toast(`${accEd.name} has ${n} entries. Hide the card instead, or delete those entries first.`);
   if(await ask(`Delete ${accEd.name}?`,'Delete')){put('accounts',accEd.id,{del:1});sel.delete(accEd.id);$('#adlg').close();render();if($('#sdlg').open)drawSet()}};
 
@@ -751,7 +783,7 @@ function drawLink(){const el=$('#linkbox');if(!el)return;
 function series(){const m={};for(const x of entries())if(x.sid)(m[x.sid]||=[]).push(x);const t=today();return Object.entries(m).map(([sid,l])=>({sid,l,next:l.filter(x=>x.d>t)})).filter(s=>s.next.length)}
 function drawSet(){const f=S.set.font?.v||'sanchez';
   $('#set').innerHTML=`<header><h2 class="disp">Settings</h2><button class="plain" data-act="close">Close</button></header>
-  <section><h3>Accounts</h3>${accounts().map(a=>`<div class="line"><span>${esc(a.name)}${a.hide?' (hidden)':''}<small>${inr(a.start)} at the start of ${fmt(a.from,{day:'numeric',month:'short',year:'numeric'})}</small></span><span class="b"><button class="lnk" data-act="editacc" data-id="${a.id}">Edit</button></span></div>`).join('')||'<p>No accounts yet.</p>'}<div class="btns"><button class="act" data-act="newacc">Add account</button></div></section>
+  <section><h3>Accounts</h3>${accounts().map(a=>`<div class="line"><span>${esc(a.name)}${a.hide?' (hidden)':''}<small>${isCash(a.id)?`Cash, ${inr(balance(new Set([a.id]),today()))} in hand now`:`${inr(a.start)} at the start of ${fmt(a.from,{day:'numeric',month:'short',year:'numeric'})}`}</small></span><span class="b"><button class="lnk" data-act="editacc" data-id="${a.id}">Edit</button></span></div>`).join('')||'<p>No accounts yet.</p>'}<div class="btns"><button class="act" data-act="newacc">Add account</button></div></section>
   <section><h3>Repeating entries</h3>${series().map(s=>{const x=s.next[0],e=s.l[s.l.length-1];return`<div class="line"><span>${esc(x.desc)}, ${inr(x.amount)}<small>Next on ${fmt(x.d,{day:'numeric',month:'short',year:'numeric'})}, ${s.next.length} left, ends ${fmt(e.d,{month:'short',year:'numeric'})}</small></span><span class="b"><button class="lnk" data-act="edit" data-id="${x.id}">Edit</button><button class="lnk" data-act="stop" data-id="${s.sid}">Stop</button></span></div>`}).join('')||'<p>For subscriptions or SIPs, tick “Repeat this entry” when you add one.</p>'}</section>
   <section><h3>Google Drive</h3><div id="linkbox"></div></section>
   <section><h3>Storage</h3><div id="spacebox"></div></section>
@@ -862,10 +894,15 @@ const ACT={
   photo:async b=>{const u=await photoUrl(b.dataset.ph),x=S.entries[b.dataset.id];if(!u)return toast('This photo is still in your Drive. Go online to see it.');$('#viewimg').src=u;$('#viewimg').alt=x.desc;$('#viewcap').textContent=x.desc+', '+inr(x.amount);$('#view').showModal()},
   day:b=>{const top=!b.closest('#week');go('day',b.dataset.d);if(top)scrollTo(0,0)},month:b=>{go('month',b.dataset.d);toTop()},view:b=>{const phone=b.closest('#tabs');go(b.dataset.v);if(phone&&b.dataset.v==='day')scrollTo(0,0);else if(phone)toTop()},
   step:b=>shift(()=>{cur=step(per(),cur,+b.dataset.n);pickBar=null;render();$(`.steps [data-n="${b.dataset.n}"]`).focus({preventScroll:true})}),today:()=>shift(()=>{cur=today();render()}),
-  acc:(b,add)=>{const id=b.dataset.id,only=sel.size===1&&sel.has(id);if(add&&id)sel.has(id)?sel.delete(id):sel.add(id);else{sel.clear();if(id&&!only)sel.add(id)}if(add&&sel.size===accounts().length)sel.clear();render();$(`#cards [data-id="${id}"]`)?.focus({preventScroll:true})},
+  acc:(b,add)=>{const id=b.dataset.id,only=sel.size===1&&sel.has(id);if(add&&id){if(!sel.size)for(const q of banks())if(q)sel.add(q);sel.has(id)?sel.delete(id):sel.add(id)}else{sel.clear();if(id&&!only)sel.add(id)}{const k=banks();if(add&&sel.size===k.size-1&&[...sel].every(q=>k.has(q)))sel.clear()}render();$(`#cards [data-id="${id}"]`)?.focus({preventScroll:true})},
   carry:()=>toast('This keeps your balance right for days you cleared. It is not counted as spent or received.'),
   manage:()=>{ACT.settings();$('#spacebox').closest('section').scrollIntoView()},snooze:async()=>{snoozed=today();await kvSet('snooze',snoozed);warn()},
   clear:()=>clearDays(),keep:()=>setKeep(),
+  newcash:()=>openAcc({cash:true,name:'Cash'}),seecash:()=>{sel=new Set([...cashes()].filter(Boolean));render()},
+  leavecash:()=>{put('set','cashAsk',{v:1});render()},
+  movecash:async()=>{const l=stray(),up=r2(l.reduce((t,x)=>t+(x.d>=S.accounts[x.acc].from&&x.d<=today()?-delta(x,new Set([x.acc])):0),0));
+    if(!await ask(`Move ${l.length===1?'this entry':`these ${l.length} entries`} to Cash? Your bank balance today goes ${up<0?'down':'up'} by ${inr(Math.abs(up))}, because that cash is no longer counted in it.`,'Move'))return;
+    const id=cashId();for(const x of l)put('entries',x.id,{...x,acc:id});render();openAcc({id,...S.accounts[id]});$('#cashhint').textContent='Moved. Now count what is in your purse and type it here, so your cash starts out right.'},
   newacc:()=>openAcc(),editacc:b=>openAcc({id:b.dataset.id,...S.accounts[b.dataset.id]}),close:b=>b.closest('dialog').close(),
   settings:()=>{drawSet();readSpace(6e5);$('#sdlg').showModal();$('#set').scrollIntoView()},
   dper:b=>shift(()=>{dper=b.dataset.v;openRow=pickBar=null;render()}),
